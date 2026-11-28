@@ -1,0 +1,15 @@
+{
+  "name": "Pratique en ligne",
+  "short_name": "Pratique en ligne",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f141a",
+  "theme_color": "#0f141a",
+  "icons": [
+    { "src": "icones/icone_192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icones/icone_512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icones/icone_masquable_512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

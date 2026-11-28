@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0f141a">
+<title>Pratique en ligne</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icones/icone_192.png">
+<link rel="apple-touch-icon" href="icones/icone_apple_180.png">
+<meta name="apple-mobile-web-app-title" content="Pratique en ligne">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style id="style_entree">
+  :root {
+    --fond: #0f141a; --surface: #161d25; --bord: #2a3644; --texte: #e6edf3; --doux: #9aa7b4;
+    --accent: #6cb6ff; --accent-texte: #0a1f3a; --erreur: #ff7b72;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --fond: #f6f8fa; --surface: #ffffff; --bord: #d0d7de; --texte: #1f2328; --doux: #59636e;
+      --accent: #0b63c5; --accent-texte: #ffffff; --erreur: #cf222e;
+    }
+  }
+  html, body { margin: 0; background: var(--fond); color: var(--texte); }
+  body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #entree {
+    min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
+    padding: 24px; box-sizing: border-box;
+  }
+  .carte {
+    width: min(100%, 360px); box-sizing: border-box; background: var(--surface);
+    border: 1px solid var(--bord); border-radius: 14px; padding: 28px 24px;
+  }
+  h1 { margin: 0 0 4px; font-size: 1.5rem; }
+  .sous-titre { margin: 0 0 20px; color: var(--doux); font-size: .95rem; }
+  label { display: block; font-size: .9rem; color: var(--doux); margin-bottom: 6px; }
+  input {
+    width: 100%; box-sizing: border-box; font-size: 16px; padding: 12px; border-radius: 10px;
+    border: 1px solid var(--bord); background: var(--fond); color: var(--texte);
+  }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button {
+    margin-top: 14px; width: 100%; font-size: 16px; padding: 12px; border-radius: 10px; border: 0;
+    background: var(--accent); color: var(--accent-texte); font-weight: 600; cursor: pointer;
+  }
+  button:disabled { opacity: .6; cursor: default; }
+  #message { min-height: 1.5em; margin: 12px 0 0; font-size: .95rem; }
+  #message.erreur { color: var(--erreur); }
+  #attente { color: var(--doux); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="entree">
+  <p id="attente">Ouverture…</p>
+  <form class="carte" id="formulaire" hidden>
+    <h1>Pratique en ligne</h1>
+    <p class="sous-titre">Accès privé.</p>
+    <label for="mot_de_passe">Mot de passe</label>
+    <input id="mot_de_passe" name="password" type="password" autocomplete="current-password" required>
+    <button type="submit" id="ouvrir">Ouvrir</button>
+    <p id="message" role="status" aria-live="polite"></p>
+  </form>
+</main>
+<script>
+(() => {
+  'use strict';
+  // contenu.bin : la marque de l'application (4 octets), le format (1), les itérations de PBKDF2
+  // (4), le sel (16), l'iv (12), puis le texte chiffré par AES-GCM ; l'en-tête entier est
+  // authentifié avec lui.
+  const LONGUEUR_ENTETE = 37;
+  const MAGIE = [80, 69, 78, 76];
+  // La base de l'appareil où dort la clé : à son nom, pour ne jamais toucher celle d'une voisine
+  // servie par la même origine.
+  const BASE = 'pratique-en-ligne';
+  const MAGASIN = 'cles';
+  const NOM_CLE = 'contenu';
+
+  const attente = document.getElementById('attente');
+  const formulaire = document.getElementById('formulaire');
+  const champ = document.getElementById('mot_de_passe');
+  const bouton = document.getElementById('ouvrir');
+  const message = document.getElementById('message');
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+
+  function ouvrirBase() {
+    return new Promise((resoudre, rejeter) => {
+      const demande = indexedDB.open(BASE, 1);
+      demande.onupgradeneeded = () => demande.result.createObjectStore(MAGASIN);
+      demande.onsuccess = () => resoudre(demande.result);
+      demande.onerror = () => rejeter(demande.error);
+    });
+  }
+
+  async function magasin(mode, action) {
+    const base = await ouvrirBase();
+    return new Promise((resoudre, rejeter) => {
+      const transaction = base.transaction(MAGASIN, mode);
+      const demande = action(transaction.objectStore(MAGASIN));
+      transaction.oncomplete = () => resoudre(demande.result);
+      transaction.onerror = () => rejeter(transaction.error);
+    });
+  }
+
+  const lireCle = () => magasin('readonly', (m) => m.get(NOM_CLE)).catch(() => null);
+  const garderCle = (cle) => magasin('readwrite', (m) => m.put(cle, NOM_CLE)).catch(() => null);
+  const oublierCle = () => magasin('readwrite', (m) => m.delete(NOM_CLE)).catch(() => null);
+  window.PRATIQUE_OUBLIER_CLE = oublierCle;
+
+  async function lireContenu() {
+    const reponse = await fetch('contenu.bin');
+    if (!reponse.ok) throw new Error('contenu introuvable (' + reponse.status + ')');
+    const octets = new Uint8Array(await reponse.arrayBuffer());
+    if (octets.length <= LONGUEUR_ENTETE || MAGIE.some((o, i) => octets[i] !== o) || octets[4] !== 1) {
+      throw new Error('contenu illisible');
+    }
+    const vue = new DataView(octets.buffer, octets.byteOffset, LONGUEUR_ENTETE);
+    return {
+      octets,
+      iterations: vue.getUint32(5),
+      sel: octets.slice(9, 25),
+      iv: octets.slice(25, 37),
+    };
+  }
+
+  async function dechiffrer(contenu, cle) {
+    const clair = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: contenu.iv, additionalData: contenu.octets.subarray(0, LONGUEUR_ENTETE) },
+      cle,
+      contenu.octets.subarray(LONGUEUR_ENTETE),
+    );
+    return JSON.parse(new TextDecoder().decode(clair));
+  }
+
+  async function deriver(motDePasse, contenu) {
+    const base = await crypto.subtle.importKey(
+      'raw', new TextEncoder().encode(motDePasse.normalize('NFC')), 'PBKDF2', false, ['deriveKey'],
+    );
+    return crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: contenu.sel, iterations: contenu.iterations, hash: 'SHA-256' },
+      base,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt'],
+    );
+  }
+
+  function lancer(donnees) {
+    window.PRATIQUE = donnees;
+    // Le style de la page d'entrée cède la place à celui de l'application.
+    const styleEntree = document.getElementById('style_entree');
+    if (styleEntree) styleEntree.remove();
+    const style = document.createElement('style');
+    style.textContent = donnees.appli.css;
+    document.head.appendChild(style);
+    document.body.innerHTML = donnees.appli.html;
+    const script = document.createElement('script');
+    script.src = URL.createObjectURL(new Blob([donnees.appli.js], { type: 'text/javascript' }));
+    document.body.appendChild(script);
+  }
+
+  function montrerFormulaire(texte, erreur) {
+    attente.hidden = true;
+    formulaire.hidden = false;
+    message.textContent = texte || '';
+    message.className = erreur ? 'erreur' : '';
+    champ.focus();
+  }
+
+  async function demarrer() {
+    if (!window.crypto || !crypto.subtle) {
+      attente.textContent = 'Cette page doit s’ouvrir par une adresse https.';
+      return;
+    }
+    let contenu;
+    try {
+      contenu = await lireContenu();
+    } catch (e) {
+      attente.textContent = 'Le contenu ne se charge pas (' + e.message + '). Vérifiez la connexion, puis rechargez la page.';
+      return;
+    }
+    const cle = await lireCle();
+    if (cle) {
+      let donnees = null;
+      try {
+        donnees = await dechiffrer(contenu, cle);
+      } catch (e) {
+        await oublierCle();
+      }
+      if (donnees) {
+        lancer(donnees);
+        return;
+      }
+    }
+    montrerFormulaire('');
+    formulaire.addEventListener('submit', async (evenement) => {
+      evenement.preventDefault();
+      bouton.disabled = true;
+      message.textContent = 'Ouverture…';
+      message.className = '';
+      let donnees = null;
+      let cleDerivee = null;
+      try {
+        cleDerivee = await deriver(champ.value, contenu);
+        donnees = await dechiffrer(contenu, cleDerivee);
+      } catch (e) {
+        message.textContent = 'Mot de passe incorrect.';
+        message.className = 'erreur';
+        bouton.disabled = false;
+        champ.select();
+        return;
+      }
+      await garderCle(cleDerivee);
+      lancer(donnees);
+    });
+  }
+
+  demarrer();
+})();
+</script>
+</body>
+</html>
