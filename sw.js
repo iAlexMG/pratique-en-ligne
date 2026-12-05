@@ -4,7 +4,7 @@
 // version au retour en ligne, et l'ancienne sert jusque-là. Il ne touche qu'aux caches qui portent
 // le préfixe de l'application, jamais à ceux d'une voisine servie par la même origine.
 const PREFIXE = 'pratique-en-ligne';
-const VERSION = '2026-12-05.91c9e4737c';
+const VERSION = '2026-12-05.200d9cba0d';
 const CACHE_SITE = PREFIXE + '-site-' + VERSION;
 const CACHE_MODULES = PREFIXE + '-modules';
 const FICHIERS = ["./", "./index.html", "./contenu.bin", "./manifest.webmanifest", "./icones/icone_192.png", "./icones/icone_512.png", "./icones/icone_masquable_512.png", "./icones/icone_apple_180.png"];
